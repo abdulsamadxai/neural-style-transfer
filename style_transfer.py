@@ -33,6 +33,13 @@ Run:
 import argparse
 import os
 
+# Streamlit Cloud fix: oneDNN/threading caused a native crash there when
+# VGG19 loaded, so set these BEFORE TensorFlow is imported.
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("TF_NUM_INTRAOP_THREADS", "2")
+os.environ.setdefault("TF_NUM_INTEROP_THREADS", "1")
+
 import cv2
 import numpy as np
 import tensorflow as tf
@@ -88,6 +95,9 @@ def make_edge_map(image):
 # ----------------------------------------------------------------------
 # Step 2: the neural network - pretrained VGG19, frozen  (Lab 10)
 # ----------------------------------------------------------------------
+_EXTRACTOR = None
+
+
 def build_feature_extractor():
     """VGG19 from tf.keras.applications, used only to extract features.
 
@@ -95,11 +105,15 @@ def build_feature_extractor():
     It was already trained on ImageNet, so we freeze it
     (trainable = False) and only read activations from chosen layers.
     """
+    global _EXTRACTOR
+    if _EXTRACTOR is not None:
+        return _EXTRACTOR
     vgg = tf.keras.applications.VGG19(include_top=False, weights="imagenet")
     vgg.trainable = False
     outputs = [vgg.get_layer(name).output for name in STYLE_LAYERS]
     outputs.append(vgg.get_layer(CONTENT_LAYER).output)
-    return tf.keras.Model(vgg.input, outputs)
+    _EXTRACTOR = tf.keras.Model(vgg.input, outputs)
+    return _EXTRACTOR
 
 
 def get_features(extractor, image):
